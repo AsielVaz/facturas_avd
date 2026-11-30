@@ -129,6 +129,11 @@ require 'templates/page-start.php';
     .invoice-step { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; }
     .invoice-fiscal-summary { min-height: 92px; }
     .invoice-concepts-table select { min-width: 260px; }
+    .concept-select-slot .choices { min-width: 260px; margin-bottom: 0; }
+    .concept-select-slot .choices__inner { min-height: 34px; border-radius: 8px !important; padding: .35rem .7rem !important; }
+    .concept-select-slot .choices__list--dropdown { z-index: 20; }
+    .concept-select-slot .choices__input { width: 100%; padding: .45rem .6rem; }
+    .invoice-concepts-scroll:has(.choices.is-open) { overflow: visible; }
     .invoice-concepts-table input[type=number] { min-width: 110px; }
     .invoice-total-panel { position: sticky; top: 88px; }
     .invoice-money { font-variant-numeric: tabular-nums; }
@@ -254,7 +259,7 @@ require 'templates/page-start.php';
                             <button id="addItemButton" type="button" class="btn btn-sm btn-soft-primary"><i data-lucide="plus" class="fs-16 me-1"></i>Agregar concepto</button>
                         </div>
                     </div>
-                    <div class="table-responsive">
+                    <div class="table-responsive invoice-concepts-scroll">
                         <table class="table align-middle mb-0 invoice-concepts-table">
                             <thead><tr><th class="ps-3">Concepto</th><th>Cantidad</th><th id="unitPriceHeading">Precio unitario</th>
                             <!-- Columnas de partida reservadas para uso futuro:
@@ -747,8 +752,25 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
             row.querySelector('.item-discount').value = initial.descuento || 0;
             row.querySelector('.item-description').value = initial.descripcion || '';
             conceptChanged(row, false);
-        } else if (focusNewItem) {
-            select.focus();
+        }
+        if (window.Choices) {
+            row.conceptChoices = new Choices(select, {
+                searchEnabled: true,
+                searchPlaceholderValue: 'Buscar por clave o descripción...',
+                searchResultLimit: 30,
+                shouldSort: false,
+                itemSelectText: '',
+                noResultsText: 'No se encontraron conceptos',
+                position: 'auto'
+            });
+        }
+        if (focusNewItem) {
+            if (row.conceptChoices) {
+                row.conceptChoices.showDropdown();
+                row.querySelector('.choices__input')?.focus();
+            } else {
+                select.focus();
+            }
         }
         row.querySelector('.item-price').dataset.lastValid = row.querySelector('.item-price').value;
         if (window.lucide) window.lucide.createIcons();
@@ -1093,7 +1115,9 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
     itemsBody.addEventListener('click', event => {
         const button = event.target.closest('.item-remove');
         if (!button) return;
-        button.closest('tr').remove();
+        const row = button.closest('tr');
+        row.conceptChoices?.destroy();
+        row.remove();
         emptyItems.classList.toggle('d-none', itemsBody.rows.length > 0);
         calculate();
         updateSaveAvailability();
