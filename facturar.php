@@ -151,6 +151,11 @@ require 'templates/page-start.php';
             <i data-lucide="square-pen" class="fs-19 mt-1 flex-shrink-0"></i>
             <div><strong>Editando <?= htmlspecialchars((string) ($facturaPendiente['folio'] ?? ('factura #' . $facturaId))) ?>.</strong> Al guardar se actualizarán esta factura pendiente y sus partidas. Si fue timbrada entretanto, el servidor rechazará la operación.</div>
         </div>
+        <?php if (empty($facturaPendiente['perfil_id']) || ($facturaCompletaInicial && empty($facturaPendiente['uso_cfdi']))): ?>
+            <div class="alert alert-warning" role="status"><strong>Faltan datos fiscales en esta prefactura.</strong> Antes de guardar los conceptos, selecciona
+                <?= empty($facturaPendiente['perfil_id']) ? 'el perfil fiscal' : '' ?><?= empty($facturaPendiente['perfil_id']) && $facturaCompletaInicial && empty($facturaPendiente['uso_cfdi']) ? ' y ' : '' ?><?= $facturaCompletaInicial && empty($facturaPendiente['uso_cfdi']) ? 'el uso CFDI' : '' ?>.
+            </div>
+        <?php endif; ?>
     <?php else: ?>
         <div class="alert alert-info d-flex align-items-start gap-2">
             <i data-lucide="shield-check" class="fs-19 mt-1 flex-shrink-0"></i>
@@ -1186,6 +1191,29 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
         event.preventDefault();
         if (editing && (savingEdit || stampingEdit || originalEditSnapshot === null || editSnapshot() === originalEditSnapshot)) return;
         messages.innerHTML = '';
+        if (!profileSelect.value) {
+            showMessages(['Selecciona el perfil fiscal del receptor antes de ' + (editing ? 'guardar la prefactura.' : 'validar la factura.')], []);
+            profileSelect.focus();
+            return;
+        }
+        if (isCompleteInvoice() && !useSelect.value) {
+            showMessages(['Selecciona el uso CFDI antes de ' + (editing ? 'guardar la prefactura.' : 'validar la factura.')], []);
+            useSelect.focus();
+            return;
+        }
+        const filas = [...itemsBody.rows];
+        const indiceSinConcepto = filas.findIndex(row => !row.querySelector('.item-concept').value);
+        if (indiceSinConcepto !== -1) {
+            showMessages(['Partida ' + (indiceSinConcepto + 1) + ': selecciona un concepto antes de validar.'], []);
+            const fila = filas[indiceSinConcepto];
+            if (fila.conceptChoices) {
+                fila.conceptChoices.showDropdown();
+                fila.querySelector('.choices__input')?.focus();
+            } else {
+                fila.querySelector('.item-concept').focus();
+            }
+            return;
+        }
         const invalidPrice = [...itemsBody.rows].map(row => row.querySelector('.item-price')).find(input =>
             !/^\d+(?:\.\d{1,6})?$/.test(input.value.replaceAll(',', ''))
         );

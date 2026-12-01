@@ -1,0 +1,317 @@
+<?php
+
+declare(strict_types=1);
+
+// Prueba local: las dos tablas de escritura son TEMPORARY y desaparecen al cerrar la conexión.
+// Nunca llama al PAC ni a un servicio de timbrado.
+require_once dirname(__DIR__) . '/api/FacturaCreacionAdministrador.php';
+require_once dirname(__DIR__) . '/api/FacturaPendienteAdministrador.php';
+
+SesionEmpresa::iniciar();
+$_SESSION['auth_usuario_id'] = 10054;
+$_SESSION['auth_tipo'] = 'administrador_b';
+$_SESSION['usuario_id'] = 10054;
+
+$db = Conexion::obtener();
+$directorioXml = dirname(__DIR__) . '/xml/sinfirma';
+$baseId = random_int(1800000000, 1899999000);
+$existe = $db->prepare('SELECT 1 FROM facturas WHERE id BETWEEN :inicio AND :fin LIMIT 1');
+$existe->execute([':inicio' => $baseId, ':fin' => $baseId + 100]);
+if ($existe->fetchColumn()) {
+    throw new RuntimeException('El rango de identificadores de prueba ya existe en la base real.');
+}
+for ($id = $baseId; $id <= $baseId + 100; $id++) {
+    if (is_file($directorioXml . '/XML-factura-' . $id . '.xml')) {
+        throw new RuntimeException('El rango de prueba coincide con un XML existente.');
+    }
+}
+
+$crearTablaTemporal = static function (PDO $db, string $tabla): void {
+    $definicion = $db->query('SHOW CREATE TABLE `' . $tabla . '`')->fetch(PDO::FETCH_ASSOC)['Create Table'];
+    $definicion = preg_replace('/^CREATE TABLE /', 'CREATE TEMPORARY TABLE ', $definicion, 1);
+    if (!str_starts_with($definicion, 'CREATE TEMPORARY TABLE ')) {
+        throw new RuntimeException('No se pudo aislar la tabla ' . $tabla);
+    }
+    $db->exec($definicion);
+};
+$crearTablaTemporal($db, 'facturas');
+$crearTablaTemporal($db, 'detalle_factura');
+$db->exec('ALTER TABLE facturas AUTO_INCREMENT = ' . $baseId);
+
+$catalogos = (new FacturacionAdministrador($db, 102))->obtenerCatalogos();
+$catalogoId = static function (string $grupo, string $clave) use ($catalogos): int {
+    foreach ($catalogos[$grupo] as $fila) {
+        if ((string) $fila['clave'] === $clave) {
+            return (int) $fila['id'];
+        }
+    }
+    throw new RuntimeException("Falta {$grupo}/{$clave} en los catálogos locales.");
+};
+$partida = static fn(int $conceptoId, int $cantidad, float $precio, int $detalleId = 0): array => [
+    'concepto_id' => $conceptoId,
+    'detalle_id' => $detalleId,
+    'cantidad' => $cantidad,
+    'precio_unitario' => $precio,
+    'descripcion' => 'Prueba local de cálculo',
+    'descuento' => 0,
+];
+$datos = static function (string $tipo, string $metodo, string $forma, string $ivaModo, array $partidas,
+    bool $retenerIsr = false, bool $retenerIva = false) use ($catalogoId): array {
+    return [
+        'cliente_id' => 13,
+        'perfil_id' => 3696,
+        'tipo_factura' => $tipo,
+        'moneda_id' => $catalogoId('monedas', 'MXN'),
+        'tipo_cambio' => 1,
+        'metodo_pago_id' => $catalogoId('metodos_pago', $metodo),
+        'forma_pago_id' => $catalogoId('formas_pago', $forma),
+        'uso_cfdi' => 'G03',
+        'exportacion' => '01',
+        'iva_modo' => $ivaModo,
+        'incluir_retencion_isr' => $retenerIsr,
+        'incluir_retencion_iva' => $retenerIva,
+        'retencion_isr_tasa' => $retenerIsr ? 10 : 0,
+        'retencion_iva_tasa' => $retenerIva ? 10.6667 : 0,
+        'partidas' => $partidas,
+    ];
+};
+$igual = static function (float $real, float $esperado, string $campo): void {
+    if (abs($real - $esperado) > 0.009) {
+        throw new RuntimeException("{$campo}: esperado {$esperado}, obtenido {$real}");
+    }
+};
+$afirmar = static function (bool $condicion, string $mensaje): void {
+    if (!$condicion) {
+        throw new RuntimeException($mensaje);
+    }
+};
+$leerXml = static function (int $id) use ($directorioXml): array {
+    $ruta = $directorioXml . '/XML-factura-' . $id . '.xml';
+    $documento = new DOMDocument();
+    if (!is_file($ruta) || !$documento->load($ruta)) {
+        throw new RuntimeException('Falta el XML sin timbre de la prefactura ' . $id);
+    }
+    $xpath = new DOMXPath($documento);
+    $objetos = [];
+    foreach ($xpath->query('/*[local-name()="Comprobante"]/*[local-name()="Conceptos"]/*[local-name()="Concepto"]') as $nodo) {
+        $objetos[] = $nodo->getAttribute('ObjetoImp');
+    }
+    return [
+        'subtotal' => (float) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@SubTotal)'),
+        'total' => (float) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@Total)'),
+        'objetos' => $objetos,
+        'timbre' => $xpath->query('//*[local-name()="TimbreFiscalDigital"]')->length,
+    ];
+};
+
+$casos = [
+    ['nombre' => 'Sencilla PUE, IVA 16%, neto', 'empresa' => 102,
+        'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(4076, 2, 2000)]),
+        'esperado' => [4000, 640, 4640, ['02']]],
+    ['nombre' => 'Sencilla, IVA 0% sobre concepto gravado', 'empresa' => 102,
+        'datos' => $datos('sencilla', 'PUE', '01', '0', [$partida(4076, 2, 2000)]),
+        'esperado' => [4000, 0, 4000, ['02']]],
+    ['nombre' => 'Sencilla, mezcla IVA 16%, IVA 0% y no objeto', 'empresa' => 102,
+        'datos' => $datos('sencilla', 'PUE', '01', 'concepto', [$partida(4076, 2, 2000), $partida(2705, 2, 500), $partida(1937, 1, 300)]),
+        'esperado' => [5300, 640, 5940, ['02', '02', '01']]],
+    ['nombre' => 'Sencilla, precio total con IVA incluido', 'empresa' => 102,
+        'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(4076, 2, round(1160 / 1.16, 6))]),
+        'esperado' => [2000, 320, 2320, ['02']]],
+    ['nombre' => 'Sencilla, descuento antes de IVA', 'empresa' => 102,
+        'datos' => $datos('sencilla', 'PUE', '01', '16', [array_replace($partida(4076, 2, 2000), ['descuento' => 400])]),
+        'esperado' => [4000, 576, 4176, ['02']]],
+    ['nombre' => 'Avanzada PUE, IVA 16% con ISR e IVA retenidos', 'empresa' => 102,
+        'datos' => $datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)], true, true),
+        'esperado' => [2000, 320, 1906.67, ['02']]],
+    ['nombre' => 'Avanzada PPD con forma 99', 'empresa' => 102,
+        'datos' => $datos('completa', 'PPD', '99', '16', [$partida(4076, 1, 2000)]),
+        'esperado' => [2000, 320, 2320, ['02']]],
+    ['nombre' => 'Avanzada, concepto no objeto y retenciones activadas', 'empresa' => 102,
+        'datos' => $datos('completa', 'PUE', '01', '16', [$partida(1937, 1, 300)], true, true),
+        'esperado' => [300, 0, 300, ['01']]],
+    ['nombre' => 'Avanzada, concepto que no causa impuesto', 'empresa' => 124,
+        'datos' => $datos('completa', 'PUE', '01', '16', [$partida(5191, 1, 1000), $partida(2734, 1, 5000)]),
+        'esperado' => [6000, 160, 6160, ['02', '04']]],
+    ['nombre' => 'Catálogo inconsistente: aplica IVA sí y ObjetoImp local 0', 'empresa' => 141,
+        'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(4707, 1, 10000)]),
+        'esperado' => [10000, 1600, 11600, ['02']]],
+];
+
+$reporte = [];
+$ids = [];
+try {
+    foreach ($casos as $caso) {
+        try {
+            $empresa = $caso['empresa'];
+            $facturacion = new FacturacionAdministrador($db, $empresa);
+            $resultado = $facturacion->validarBorrador($caso['datos']);
+            $afirmar($resultado['valido'], implode('; ', $resultado['errores']));
+            [$subtotal, $iva, $total, $objetos] = $caso['esperado'];
+            $igual((float) $resultado['comprobante']['subtotal'], $subtotal, 'subtotal validado');
+            $igual((float) $resultado['comprobante']['iva'], $iva, 'IVA validado');
+            $igual((float) $resultado['comprobante']['total'], $total, 'total validado');
+
+            $creada = (new FacturaCreacionAdministrador($db, $empresa))->guardarFactura($caso['datos']);
+            $id = (int) $creada['id'];
+            $ids[] = $id;
+            $pendiente = (new FacturaPendienteAdministrador($db, $empresa))->obtener($id);
+            $afirmar(count($pendiente['partidas']) === count($caso['datos']['partidas']), 'No se recuperaron todas las partidas.');
+            $afirmar((int) $pendiente['perfil_id'] === 3696, 'El perfil fiscal no se conservó.');
+            foreach (['metodo_pago_id', 'forma_pago_id', 'moneda_id', 'uso_cfdi'] as $campo) {
+                $afirmar((string) $pendiente[$campo] === (string) $caso['datos'][$campo], 'No se conservó ' . $campo . '.');
+            }
+            foreach ($caso['datos']['partidas'] as $indice => $entrada) {
+                $cargada = $pendiente['partidas'][$indice];
+                $afirmar((int) $cargada['concepto_id'] === $entrada['concepto_id'], 'Cambió el concepto de la partida ' . ($indice + 1));
+                $igual((float) $cargada['cantidad'], (float) $entrada['cantidad'], 'cantidad de la partida ' . ($indice + 1));
+                $igual((float) $cargada['precio_unitario'], (float) $entrada['precio_unitario'], 'precio de la partida ' . ($indice + 1));
+                $afirmar($cargada['descripcion'] === $entrada['descripcion'], 'Cambió la descripción de la partida ' . ($indice + 1));
+            }
+            $xml = $leerXml($id);
+            $igual($xml['subtotal'], $subtotal, 'subtotal XML');
+            $igual($xml['total'], $total, 'total XML');
+            $afirmar($xml['objetos'] === $objetos, 'ObjetoImp XML distinto del esperado.');
+            $afirmar($xml['timbre'] === 0, 'Se detectó un timbre fiscal en el XML.');
+            $consulta = $db->prepare('SELECT uuid, status, status_pago, total_factura, xml_subtotal, xml_total FROM facturas WHERE id = ?');
+            $consulta->execute([$id]);
+            $fila = $consulta->fetch();
+            $afirmar(trim((string) $fila['uuid']) === '' && $fila['status'] === 'Pendiente', 'La factura no quedó pendiente y sin timbrar.');
+            $afirmar($fila['status_pago'] === ($caso['datos']['metodo_pago_id'] === $catalogoId('metodos_pago', 'PPD') ? 'No Pagado' : 'Pagado'), 'Estado de pago incorrecto.');
+            $igual((float) $fila['total_factura'], $total, 'total en DB');
+            $igual((float) $fila['xml_subtotal'], $subtotal, 'subtotal en DB');
+            $igual((float) $fila['xml_total'], $total, 'total XML en DB');
+            $reporte[] = ['caso' => $caso['nombre'], 'resultado' => 'OK', 'id_temporal' => $id,
+                'esperado' => compact('subtotal', 'iva', 'total'),
+                'obtenido' => ['subtotal' => $resultado['comprobante']['subtotal'], 'iva' => $resultado['comprobante']['iva'], 'total' => $resultado['comprobante']['total']]];
+        } catch (Throwable $error) {
+            $reporte[] = ['caso' => $caso['nombre'], 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+        }
+    }
+
+    // Reabrir la prefactura mixta, cambiar cantidad, agregar una partida y quitar otra.
+    try {
+        $id = (int) $reporte[2]['id_temporal'];
+        $administrador = new FacturaPendienteAdministrador($db, 102);
+        $antes = $administrador->obtener($id);
+        $original = $antes['partidas'];
+        $edicion = $casos[2]['datos'];
+        $edicion['huella'] = $antes['huella'];
+        $edicion['partidas'] = [
+            $partida(4076, 3, 2000, (int) $original[0]['detalle_id']),
+            $partida(2705, 2, 500, (int) $original[1]['detalle_id']),
+            $partida(4076, 1, 1500),
+        ];
+        $guardada = $administrador->guardar($id, $edicion);
+        $despues = $administrador->obtener($id);
+        $afirmar($guardada['resultado']['persistido'] === true, 'El guardado no confirmó persistencia.');
+        $afirmar(count($despues['partidas']) === 3, 'No se guardaron la adición y eliminación de partidas.');
+        $afirmar((int) $despues['partidas'][0]['detalle_id'] === (int) $original[0]['detalle_id'], 'No se conservó la primera partida.');
+        $afirmar((int) $despues['partidas'][2]['detalle_id'] > 0, 'La nueva partida no recibió ID.');
+        $igual((float) $guardada['resultado']['comprobante']['subtotal'], 8500, 'subtotal editado');
+        $igual((float) $guardada['resultado']['comprobante']['iva'], 1200, 'IVA editado');
+        $igual((float) $guardada['resultado']['comprobante']['total'], 9700, 'total editado');
+        $xml = $leerXml($id);
+        $igual($xml['total'], 9700, 'total XML editado');
+        $afirmar($xml['objetos'] === ['02', '02', '02'], 'El XML editado no contiene las tres partidas esperadas.');
+        $reporte[] = ['caso' => 'Retomar edición: cambiar cantidad, agregar y eliminar conceptos', 'resultado' => 'OK',
+            'esperado' => ['subtotal' => 8500, 'iva' => 1200, 'total' => 9700, 'partidas' => 3],
+            'obtenido' => ['subtotal' => $guardada['resultado']['comprobante']['subtotal'], 'iva' => $guardada['resultado']['comprobante']['iva'], 'total' => $guardada['resultado']['comprobante']['total'], 'partidas' => count($despues['partidas'])]];
+
+        try {
+            $administrador->guardar($id, $edicion);
+            throw new RuntimeException('Se aceptó una huella obsoleta.');
+        } catch (FacturaPendienteValidacionException $error) {
+            $reporte[] = ['caso' => 'Bloqueo de edición con datos obsoletos', 'resultado' => 'OK',
+                'esperado' => 'rechazo sin cambiar la prefactura', 'obtenido' => $error->getMessage()];
+        }
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Retomar edición', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+    }
+
+    // Editar una avanzada y comprobar que se quitan las retenciones del XML y la base.
+    try {
+        $id = (int) $reporte[5]['id_temporal'];
+        $administrador = new FacturaPendienteAdministrador($db, 102);
+        $antes = $administrador->obtener($id);
+        $edicion = $casos[5]['datos'];
+        $edicion['huella'] = $antes['huella'];
+        $edicion['incluir_retencion_isr'] = false;
+        $edicion['incluir_retencion_iva'] = false;
+        $edicion['retencion_isr_tasa'] = 0;
+        $edicion['retencion_iva_tasa'] = 0;
+        $edicion['partidas'] = [$partida(4076, 2, 2000, (int) $antes['partidas'][0]['detalle_id'])];
+        $guardada = $administrador->guardar($id, $edicion);
+        $despues = $administrador->obtener($id);
+        $afirmar((int) $despues['partidas'][0]['cantidad'] === 2, 'No se conservó la cantidad editada.');
+        $igual((float) $guardada['resultado']['comprobante']['subtotal'], 4000, 'subtotal avanzado editado');
+        $igual((float) $guardada['resultado']['comprobante']['iva'], 640, 'IVA avanzado editado');
+        $igual((float) $guardada['resultado']['comprobante']['total'], 4640, 'total avanzado editado');
+        $xml = $leerXml($id);
+        $igual($xml['total'], 4640, 'total XML avanzado editado');
+        $reporte[] = ['caso' => 'Retomar avanzada: cambiar cantidad y quitar retenciones', 'resultado' => 'OK',
+            'esperado' => ['subtotal' => 4000, 'iva' => 640, 'total' => 4640, 'partidas' => 1],
+            'obtenido' => ['subtotal' => $guardada['resultado']['comprobante']['subtotal'], 'iva' => $guardada['resultado']['comprobante']['iva'], 'total' => $guardada['resultado']['comprobante']['total'], 'partidas' => count($despues['partidas'])]];
+        $modoAvanzadoAlReabrir = (float) $despues['retencion_isr_tasa'] > 0
+            || (float) $despues['retencion_iva_tasa'] > 0
+            || (int) $despues['metodo_pago_id'] !== $catalogoId('metodos_pago', 'PUE')
+            || (string) $despues['uso_cfdi'] !== 'G03';
+        $reporte[] = ['caso' => 'Conservar modo avanzado al reabrir PUE sin retenciones',
+            'resultado' => $modoAvanzadoAlReabrir ? 'OK' : 'FALLO',
+            'esperado' => 'avanzada', 'obtenido' => $modoAvanzadoAlReabrir ? 'avanzada' : 'sencilla'];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Retomar avanzada', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+    }
+
+    try {
+        $id = (int) $reporte[4]['id_temporal'];
+        $administrador = new FacturaPendienteAdministrador($db, 102);
+        $pendiente = $administrador->obtener($id);
+        $descuentoRecuperado = (float) $pendiente['partidas'][0]['descuento'];
+        $recalculado = $administrador->validar($id, array_replace($pendiente, [
+            'incluir_retencion_isr' => false,
+            'incluir_retencion_iva' => false,
+        ]));
+        $totalGuardado = (float) $db->query('SELECT total_factura FROM facturas WHERE id = ' . $id)->fetchColumn();
+        $reporte[] = ['caso' => 'Reabrir prefactura con descuento',
+            'resultado' => abs($descuentoRecuperado - 400) < 0.009 && abs((float) $recalculado['comprobante']['total'] - $totalGuardado) < 0.009 ? 'OK' : 'FALLO',
+            'esperado' => ['descuento_partida' => 400, 'total' => 4176],
+            'obtenido' => ['descuento_partida' => $descuentoRecuperado, 'total_guardado' => $totalGuardado,
+                'total_al_reabrir' => $recalculado['comprobante']['total'],
+                'precio_unitario_al_reabrir' => $pendiente['partidas'][0]['precio_unitario'],
+                'subtotal_al_reabrir' => $recalculado['comprobante']['subtotal'],
+                'iva_al_reabrir' => $recalculado['comprobante']['iva']]];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Reabrir prefactura con descuento', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+    }
+
+    foreach ([
+        ['nombre' => 'Concepto de otra empresa', 'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(5191, 1, 1000)])],
+        ['nombre' => 'Cantidad cero', 'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(4076, 0, 2000)])],
+        ['nombre' => 'Precio negativo', 'datos' => $datos('sencilla', 'PUE', '01', '16', [$partida(4076, 1, -1)])],
+        ['nombre' => 'PPD con forma de pago distinta de 99', 'datos' => $datos('completa', 'PPD', '01', '16', [$partida(4076, 1, 2000)])],
+    ] as $invalido) {
+        $r = (new FacturacionAdministrador($db, 102))->validarBorrador($invalido['datos']);
+        $reporte[] = ['caso' => 'Rechazo: ' . $invalido['nombre'], 'resultado' => $r['valido'] ? 'FALLO' : 'OK',
+            'esperado' => 'no válido', 'obtenido' => $r['errores']];
+    }
+} finally {
+    // El XML no está en una tabla temporal; retiramos solo los archivos de los IDs creados aquí.
+    foreach ($ids as $id) {
+        $ruta = $directorioXml . '/XML-factura-' . $id . '.xml';
+        if (is_file($ruta)) {
+            unlink($ruta);
+        }
+    }
+    $db->exec('DROP TEMPORARY TABLE detalle_factura');
+    $db->exec('DROP TEMPORARY TABLE facturas');
+}
+
+$existe->execute([':inicio' => $baseId, ':fin' => $baseId + 100]);
+$archivosRestantes = array_filter($ids, static fn(int $id): bool => is_file($directorioXml . '/XML-factura-' . $id . '.xml'));
+$aislado = !$existe->fetchColumn() && $archivosRestantes === [];
+$reporte[] = ['caso' => 'Aislamiento y limpieza de pruebas', 'resultado' => $aislado ? 'OK' : 'FALLO',
+    'esperado' => 'sin facturas reales ni XML de prueba',
+    'obtenido' => $aislado ? 'sin registros ni archivos' : 'quedaron registros o archivos'];
+
+echo json_encode($reporte, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), PHP_EOL;
+exit(count(array_filter($reporte, static fn(array $caso): bool => $caso['resultado'] === 'FALLO')) > 0 ? 1 : 0);

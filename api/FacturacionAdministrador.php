@@ -179,9 +179,11 @@ final class FacturacionAdministrador
             $concepto['unidades_max'] = $concepto['unidades_max'] !== null ? (float) $concepto['unidades_max'] : null;
             $concepto['tasa_iva'] = (float) $concepto['tasa_iva'];
             $aplicaIva = in_array(strtolower(trim((string) $concepto['aplica_iva'])), ['1', 'si', 'sí', 'true'], true);
-            $concepto['objeto_impuesto'] = (int) $concepto['objeto_impuesto_local'] === 0
-                ? '01'
-                : ($aplicaIva ? '02' : '04');
+            // Un catálogo puede conservar objeto_impuesto=0 aunque indique IVA aplicable.
+            // En ese caso se debe generar ObjetoImp 02 para poder trasladar el impuesto.
+            $concepto['objeto_impuesto'] = $aplicaIva
+                ? '02'
+                : ((int) $concepto['objeto_impuesto_local'] === 0 ? '01' : '04');
             $errores = [];
             if ((string) $concepto['concepto'] === '') {
                 $errores[] = 'Descripción vacía.';
@@ -440,6 +442,10 @@ final class FacturacionAdministrador
             }
             $numero = $indice + 1;
             $conceptoId = (int) ($partidaEntrada['concepto_id'] ?? 0);
+            if ($conceptoId <= 0) {
+                $errores[] = "Partida {$numero}: selecciona un concepto.";
+                continue;
+            }
             $concepto = $conceptos[$conceptoId] ?? null;
             if ($concepto === null) {
                 $errores[] = "Partida {$numero}: el concepto no pertenece a la empresa activa.";

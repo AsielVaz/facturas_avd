@@ -371,7 +371,9 @@ final class FacturaPendienteAdministrador
         }
         $aplicaIva = in_array(strtolower(trim((string) $fila['aplica_iva'])), ['1', 'si', 'sí', 'true'], true);
         $tasa = (float) $fila['iva_guardado'];
-        $objeto = (int) $fila['objeto_impuesto_local'] === 0 ? '01' : (($aplicaIva || $tasa > 0) ? '02' : '04');
+        $objeto = $aplicaIva
+            ? '02'
+            : ((int) $fila['objeto_impuesto_local'] === 0 ? '01' : ($tasa > 0 ? '02' : '04'));
         $errores = [];
         if (!preg_match('/^\d{8}$/', (string) $fila['clave_sat'])) {
             $errores[] = 'Clave SAT inválida.';
