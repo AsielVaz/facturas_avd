@@ -201,9 +201,10 @@ final class FacturaAdministrador
 
         $buscar = trim($buscar);
         if ($buscar !== '') {
-            $condiciones[] = "(CONCAT(COALESCE(f.serie, ''), COALESCE(f.folio, '')) LIKE :buscar_folio OR c.nombre LIKE :buscar_nombre OR c.razon_social LIKE :buscar_razon OR c.rfc LIKE :buscar_rfc OR cc.razon_social LIKE :buscar_clave_razon OR cc.rfc LIKE :buscar_clave_rfc)";
+            $condiciones[] = "(CONCAT(COALESCE(f.serie, ''), COALESCE(f.folio, '')) LIKE :buscar_folio OR CONCAT(COALESCE(f.serie, ''), '-', COALESCE(f.folio, '')) LIKE :buscar_folio_visible OR c.nombre LIKE :buscar_nombre OR c.razon_social LIKE :buscar_razon OR c.rfc LIKE :buscar_rfc OR cc.razon_social LIKE :buscar_clave_razon OR cc.rfc LIKE :buscar_clave_rfc)";
             $valorBusqueda = '%' . $buscar . '%';
             $parametros[':buscar_folio'] = $valorBusqueda;
+            $parametros[':buscar_folio_visible'] = $valorBusqueda;
             $parametros[':buscar_nombre'] = $valorBusqueda;
             $parametros[':buscar_razon'] = $valorBusqueda;
             $parametros[':buscar_rfc'] = $valorBusqueda;
