@@ -101,14 +101,14 @@ final class FacturaCreacionAdministrador
             "INSERT INTO facturas
                 (fecha, nombre, metodo_pago, moneda, forma_pago, status_pago,
                  total_factura, razon, total_sin_iva, total_iva, token,
-                 tipo_comprobante, uso_cfdi, factura_manual, id_clave_corta,
+                 tipo_factura, tipo_comprobante, uso_cfdi, factura_manual, id_clave_corta,
                  status, status_error, folio, usuario_crea, serie,
                  retencion_transporte, retencion_isr_tasa, retencion_iva_tasa,
                  xml_total, xml_subtotal)
              VALUES
                 (:fecha, :cliente, :metodo, :moneda, :forma, :status_pago,
                  :total_factura, :empresa, :subtotal, :total_iva, :token,
-                 'I', :uso_cfdi, 0, :perfil,
+                 :tipo_factura, 'I', :uso_cfdi, 0, :perfil,
                  'Pendiente', NULL, :folio, :usuario, :serie,
                  'No', :retencion_isr_tasa, :retencion_iva_tasa,
                  :xml_total, :xml_subtotal)"
@@ -120,6 +120,7 @@ final class FacturaCreacionAdministrador
         $consulta->bindValue(':forma', (string) ((int) $datos['forma_pago_id']), PDO::PARAM_STR);
         $consulta->bindValue(':status_pago', $comprobante['metodo_pago'] === 'PUE' ? 'Pagado' : 'No Pagado', PDO::PARAM_STR);
         $consulta->bindValue(':total_factura', (float) $comprobante['total']);
+        $consulta->bindValue(':tipo_factura', (string) $comprobante['tipo_factura'], PDO::PARAM_STR);
         $consulta->bindValue(':empresa', $this->empresa, PDO::PARAM_INT);
         $consulta->bindValue(':subtotal', (float) $comprobante['subtotal']);
         $consulta->bindValue(':total_iva', (float) $comprobante['total']);

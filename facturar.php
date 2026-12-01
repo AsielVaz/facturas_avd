@@ -84,12 +84,16 @@ foreach (($catalogos['metodos_pago'] ?? []) as $metodoPago) {
         break;
     }
 }
+$tipoFacturaGuardado = $facturaPendiente['tipo_factura'] ?? null;
 $facturaCompletaInicial = $modoEdicion && (
-    (float) ($facturaPendiente['retencion_isr_tasa'] ?? 0) > 0
-    || (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0
-    || (string) ($facturaPendiente['exportacion'] ?? '01') !== '01'
-    || ($metodoPagoPueId > 0 && (int) ($facturaPendiente['metodo_pago_id'] ?? 0) !== $metodoPagoPueId)
-    || (string) ($facturaPendiente['uso_cfdi'] ?? 'G03') !== 'G03'
+    $tipoFacturaGuardado === 'completa'
+    || ($tipoFacturaGuardado === null && (
+        (float) ($facturaPendiente['retencion_isr_tasa'] ?? 0) > 0
+        || (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0
+        || (string) ($facturaPendiente['exportacion'] ?? '01') !== '01'
+        || ($metodoPagoPueId > 0 && (int) ($facturaPendiente['metodo_pago_id'] ?? 0) !== $metodoPagoPueId)
+        || (string) ($facturaPendiente['uso_cfdi'] ?? 'G03') !== 'G03'
+    ))
 );
 $pageTitle = $modoEdicion ? 'Editar factura pendiente' : 'Preparar factura CFDI 4.0';
 $pageEyebrow = $modoEdicion ? 'Facturas / Editar pendiente' : 'Facturas / Nueva factura';

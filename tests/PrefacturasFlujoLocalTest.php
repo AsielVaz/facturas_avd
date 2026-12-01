@@ -177,6 +177,7 @@ try {
             $pendiente = (new FacturaPendienteAdministrador($db, $empresa))->obtener($id);
             $afirmar(count($pendiente['partidas']) === count($caso['datos']['partidas']), 'No se recuperaron todas las partidas.');
             $afirmar((int) $pendiente['perfil_id'] === 3696, 'El perfil fiscal no se conservó.');
+            $afirmar($pendiente['tipo_factura'] === $caso['datos']['tipo_factura'], 'No se conservó el tipo de factura seleccionado.');
             foreach (['metodo_pago_id', 'forma_pago_id', 'moneda_id', 'uso_cfdi'] as $campo) {
                 $afirmar((string) $pendiente[$campo] === (string) $caso['datos'][$campo], 'No se conservó ' . $campo . '.');
             }
@@ -286,10 +287,7 @@ try {
         $reporte[] = ['caso' => 'Retomar avanzada: cambiar cantidad y quitar retenciones', 'resultado' => 'OK',
             'esperado' => ['subtotal' => 4000, 'iva' => 640, 'total' => 4640, 'partidas' => 1],
             'obtenido' => ['subtotal' => $guardada['resultado']['comprobante']['subtotal'], 'iva' => $guardada['resultado']['comprobante']['iva'], 'total' => $guardada['resultado']['comprobante']['total'], 'partidas' => count($despues['partidas'])]];
-        $modoAvanzadoAlReabrir = (float) $despues['retencion_isr_tasa'] > 0
-            || (float) $despues['retencion_iva_tasa'] > 0
-            || (int) $despues['metodo_pago_id'] !== $catalogoId('metodos_pago', 'PUE')
-            || (string) $despues['uso_cfdi'] !== 'G03';
+        $modoAvanzadoAlReabrir = $despues['tipo_factura'] === 'completa';
         $reporte[] = ['caso' => 'Conservar modo avanzado al reabrir PUE sin retenciones',
             'resultado' => $modoAvanzadoAlReabrir ? 'OK' : 'FALLO',
             'esperado' => 'avanzada', 'obtenido' => $modoAvanzadoAlReabrir ? 'avanzada' : 'sencilla'];
@@ -340,6 +338,18 @@ try {
             $reporte[] = ['caso' => 'Editar sencilla: IVA ' . $ivaModo . '% y descripción',
                 'resultado' => 'OK', 'esperado' => ['total' => $totalEsperado, 'iva_modo' => $ivaModo],
                 'obtenido' => ['total' => $xml['total'], 'iva_modo' => $despues['iva_modo']]];
+        }
+        foreach (['completa', 'sencilla'] as $tipo) {
+            $antes = $administrador->obtener($id);
+            $edicion = $casos[0]['datos'];
+            $edicion['huella'] = $antes['huella'];
+            $edicion['tipo_factura'] = $tipo;
+            $edicion['partidas'][0]['detalle_id'] = $antes['partidas'][0]['detalle_id'];
+            $administrador->guardar($id, $edicion);
+            $despues = $administrador->obtener($id);
+            $afirmar($despues['tipo_factura'] === $tipo, 'No se conservó el cambio a ' . $tipo);
+            $reporte[] = ['caso' => 'Editar tipo de factura a ' . $tipo,
+                'resultado' => 'OK', 'esperado' => $tipo, 'obtenido' => $despues['tipo_factura']];
         }
     } catch (Throwable $error) {
         $reporte[] = ['caso' => 'Editar modo de IVA', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];

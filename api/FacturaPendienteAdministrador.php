@@ -32,7 +32,7 @@ final class FacturaPendienteAdministrador
     {
         $consulta = $this->conexion->prepare(
             "SELECT
-                f.id, f.fecha, f.nombre AS cliente_original, f.id_clave_corta,
+                f.id, f.fecha, f.nombre AS cliente_original, f.id_clave_corta, f.tipo_factura,
                 f.metodo_pago, f.moneda, f.forma_pago, f.uso_cfdi,
                 f.status_pago, f.status, f.status_error, f.folio, f.serie,
                 COALESCE(f.retencion_isr_tasa, 0) AS retencion_isr_tasa,
@@ -119,6 +119,9 @@ final class FacturaPendienteAdministrador
         $resultado = [
             'id' => (int) $factura['id'],
             'fecha' => (string) $factura['fecha'],
+            'tipo_factura' => in_array((string) $factura['tipo_factura'], ['sencilla', 'completa'], true)
+                ? (string) $factura['tipo_factura']
+                : null,
             'cliente_id' => (int) ($factura['cliente_perfil'] ?: $factura['cliente_original']),
             'perfil_id' => (int) $factura['id_clave_corta'],
             'metodo_pago_id' => (int) $factura['metodo_pago'],
@@ -223,6 +226,7 @@ final class FacturaPendienteAdministrador
                     total_factura = :total_factura,
                     total_sin_iva = :subtotal,
                     total_iva = :total_iva,
+                    tipo_factura = :tipo_factura,
                     tipo_comprobante = 'I',
                     uso_cfdi = :uso_cfdi,
                     id_clave_corta = :perfil,
@@ -243,6 +247,7 @@ final class FacturaPendienteAdministrador
             $actualizar->bindValue(':forma', (string) ((int) $datos['forma_pago_id']), PDO::PARAM_STR);
             $actualizar->bindValue(':status_pago', $metodoClave === 'PUE' ? 'Pagado' : 'No Pagado', PDO::PARAM_STR);
             $actualizar->bindValue(':total_factura', (float) $resultado['comprobante']['total']);
+            $actualizar->bindValue(':tipo_factura', (string) $resultado['comprobante']['tipo_factura'], PDO::PARAM_STR);
             $actualizar->bindValue(':subtotal', (float) $resultado['comprobante']['subtotal']);
             $actualizar->bindValue(':total_iva', (float) $resultado['comprobante']['total']);
             $actualizar->bindValue(':uso_cfdi', $usoId, PDO::PARAM_INT);
@@ -371,9 +376,13 @@ final class FacturaPendienteAdministrador
         }
         $aplicaIva = in_array(strtolower(trim((string) $fila['aplica_iva'])), ['1', 'si', 'sí', 'true'], true);
         $tasa = (float) $fila['iva_guardado'];
-        $objeto = $aplicaIva
+        // detalle_factura.iva guarda la tasa seleccionada incluso para ObjetoImp 04.
+        // Solo un traslado efectivamente guardado permite reconstruir un 02 histórico
+        // cuando el catálogo actual ya no indica que aplique IVA.
+        $ivaTrasladadoGuardado = (float) $fila['precio_neto_iva'] - (float) $fila['precio_neto'] > 0.005;
+        $objeto = $aplicaIva || $ivaTrasladadoGuardado
             ? '02'
-            : ((int) $fila['objeto_impuesto_local'] === 0 ? '01' : ($tasa > 0 ? '02' : '04'));
+            : ((int) $fila['objeto_impuesto_local'] === 0 ? '01' : '04');
         $errores = [];
         if (!preg_match('/^\d{8}$/', (string) $fila['clave_sat'])) {
             $errores[] = 'Clave SAT inválida.';
