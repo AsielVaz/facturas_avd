@@ -84,10 +84,16 @@ final class FacturaPendienteAdministrador
         $filas = $consultaDetalles->fetchAll();
         $partidas = [];
         $conceptosHistoricos = [];
+        $tasasIvaGuardadas = [];
+        $tasasIvaCatalogo = [];
         foreach ($filas as $fila) {
             $concepto = $this->normalizarConceptoHistorico($fila);
             if ($concepto !== null) {
                 $conceptosHistoricos[(int) $concepto['id']] = $concepto;
+                if ($concepto['objeto_impuesto'] === '02') {
+                    $tasasIvaGuardadas[] = (float) $fila['iva_guardado'];
+                    $tasasIvaCatalogo[] = (float) $fila['tasa_catalogo'];
+                }
             }
             $partidas[] = [
                 'detalle_id' => (int) $fila['detalle_id'],
@@ -102,19 +108,29 @@ final class FacturaPendienteAdministrador
             ];
         }
 
-        $tasasIvaGuardadas = array_map(
-            static fn(array $partida): float => (float) ($partida['iva'] ?? 0),
-            $partidas
-        );
-        $ivaModo = $tasasIvaGuardadas !== [] && count(array_filter(
+        // Si las tasas guardadas coinciden con el catálogo, usar el modo fijo actual.
+        // Solo conservar un modo forzado cuando cambió alguna tasa gravada.
+        $tasasForzadas = false;
+        foreach ($tasasIvaGuardadas as $indice => $tasa) {
+            if (abs($tasa - $tasasIvaCatalogo[$indice]) > 0.000001) {
+                $tasasForzadas = true;
+                break;
+            }
+        }
+        $ivaModo = 'concepto';
+        if ($tasasForzadas && count(array_filter(
             $tasasIvaGuardadas,
             static fn(float $tasa): bool => abs($tasa) > 0.000001
-        )) === 0
-            ? '0'
-            : ($tasasIvaGuardadas !== [] && count(array_filter(
-                $tasasIvaGuardadas,
-                static fn(float $tasa): bool => abs($tasa - 16.0) > 0.000001
-            )) === 0 ? '16' : 'concepto');
+        )) === 0) {
+            $ivaModo = '0';
+        } elseif ($tasasForzadas && count(array_filter(
+            $tasasIvaGuardadas,
+            static fn(float $tasa): bool => abs($tasa - 16.0) > 0.000001
+        )) === 0) {
+            $ivaModo = '16';
+        }
+
+        $datosXml = $this->leerDatosComprobanteXml($facturaId);
 
         $resultado = [
             'id' => (int) $factura['id'],
@@ -126,12 +142,13 @@ final class FacturaPendienteAdministrador
             'perfil_id' => (int) $factura['id_clave_corta'],
             'metodo_pago_id' => (int) $factura['metodo_pago'],
             'moneda_id' => (int) $factura['moneda'],
+            'tipo_cambio' => $datosXml['tipo_cambio'],
             'forma_pago_id' => (int) $factura['forma_pago'],
             'uso_cfdi' => (string) $factura['uso_clave'],
             'iva_modo' => $ivaModo,
             'retencion_isr_tasa' => (float) $factura['retencion_isr_tasa'],
             'retencion_iva_tasa' => (float) $factura['retencion_iva_tasa'],
-            'exportacion' => '01',
+            'exportacion' => $datosXml['exportacion'],
             'folio' => trim((string) $factura['serie']) . '-' . (string) ($factura['folio'] ?: $factura['id']),
             'serie_cfdi' => trim((string) $factura['serie']),
             'folio_cfdi' => (int) ($factura['folio'] ?: $factura['id']),
@@ -355,15 +372,47 @@ final class FacturaPendienteAdministrador
     private function validarConPendiente(array $pendiente, array $datos): array
     {
         $resultado = $this->facturacion->validarBorrador($datos, $pendiente['conceptos_historicos']);
-        if ((string) ($datos['exportacion'] ?? '01') !== '01') {
-            $resultado['errores'][] = 'Esta tabla no tiene un campo para persistir Exportación; conserva la clave 01.';
-        }
         if ((float) ($resultado['comprobante']['descuento'] ?? 0) !== 0.0) {
             $resultado['errores'][] = 'Los descuentos no pueden guardarse porque detalle_factura no tiene una columna para ellos.';
         }
         $resultado['errores'] = array_values(array_unique($resultado['errores']));
         $resultado['valido'] = $resultado['errores'] === [];
         return $resultado;
+    }
+
+    /** @return array{exportacion: string, tipo_cambio: float} */
+    private function leerDatosComprobanteXml(int $facturaId): array
+    {
+        $datos = ['exportacion' => '01', 'tipo_cambio' => 1.0];
+        $ruta = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'xml' . DIRECTORY_SEPARATOR . 'sinfirma'
+            . DIRECTORY_SEPARATOR . 'XML-factura-' . $facturaId . '.xml';
+        if (!is_file($ruta)) {
+            return $datos;
+        }
+
+        $documento = new DOMDocument();
+        $erroresAnteriores = libxml_use_internal_errors(true);
+        try {
+            if (!$documento->load($ruta, LIBXML_NONET)) {
+                return $datos;
+            }
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($erroresAnteriores);
+        }
+        $comprobante = $documento->documentElement;
+        if ($comprobante?->localName !== 'Comprobante') {
+            return $datos;
+        }
+        $exportacion = $comprobante->getAttribute('Exportacion');
+        if (in_array($exportacion, ['01', '02', '03', '04'], true)) {
+            $datos['exportacion'] = $exportacion;
+        }
+        $tipoCambio = (float) $comprobante->getAttribute('TipoCambio');
+        if (is_finite($tipoCambio) && $tipoCambio > 0) {
+            $datos['tipo_cambio'] = $tipoCambio;
+        }
+        return $datos;
     }
 
     /** @param array<string, mixed> $fila

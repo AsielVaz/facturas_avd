@@ -101,6 +101,8 @@ $leerXml = static function (int $id) use ($directorioXml): array {
         'total' => (float) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@Total)'),
         'metodo' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@MetodoPago)'),
         'forma' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@FormaPago)'),
+        'tipo_cambio' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@TipoCambio)'),
+        'exportacion' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@Exportacion)'),
         'objetos' => $objetos,
         'timbre' => $xpath->query('//*[local-name()="TimbreFiscalDigital"]')->length,
     ];
@@ -155,6 +157,17 @@ $casos = [
     ['nombre' => 'Avanzada, IVA trasladado 0% y ambas retenciones', 'empresa' => 102,
         'datos' => $datos('completa', 'PUE', '01', '0', [$partida(4076, 1, 2000)], true, true),
         'esperado' => [2000, 0, 1586.67, ['02']]],
+    ['nombre' => 'Avanzada USD, tipo de cambio 20', 'empresa' => 102,
+        'datos' => array_replace($datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)]),
+            ['moneda_id' => $catalogoId('monedas', 'USD'), 'tipo_cambio' => 20]),
+        'esperado' => [2000, 320, 2320, ['02']]],
+    ['nombre' => 'Avanzada, IVA según concepto con concepto 16%', 'empresa' => 102,
+        'datos' => $datos('completa', 'PUE', '01', 'concepto', [$partida(4076, 1, 2000)]),
+        'esperado' => [2000, 320, 2320, ['02']]],
+    ['nombre' => 'Avanzada con exportación 02', 'empresa' => 102,
+        'datos' => array_replace($datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)]),
+            ['exportacion' => '02']),
+        'esperado' => [2000, 320, 2320, ['02']]],
 ];
 
 $reporte = [];
@@ -222,6 +235,46 @@ try {
         } catch (Throwable $error) {
             $reporte[] = ['caso' => $caso['nombre'], 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
         }
+    }
+
+    try {
+        $id = (int) $reporte[16]['id_temporal'];
+        $pendiente = (new FacturaPendienteAdministrador($db, 102))->obtener($id);
+        $xml = $leerXml($id);
+        $afirmar((float) $xml['tipo_cambio'] === 20.0, 'El XML original no contiene el tipo de cambio 20.');
+        $reporte[] = ['caso' => 'Reabrir USD y conservar tipo de cambio',
+            'resultado' => isset($pendiente['tipo_cambio']) && (float) $pendiente['tipo_cambio'] === 20.0 ? 'OK' : 'FALLO',
+            'esperado' => 20, 'obtenido' => $pendiente['tipo_cambio'] ?? 'no guardado; formulario usa 1'];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Reabrir USD y conservar tipo de cambio', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+    }
+    try {
+        $id = (int) $reporte[17]['id_temporal'];
+        $pendiente = (new FacturaPendienteAdministrador($db, 102))->obtener($id);
+        $reporte[] = ['caso' => 'Reabrir IVA según concepto con tasa única 16%',
+            'resultado' => $pendiente['iva_modo'] === 'concepto' ? 'OK' : 'FALLO',
+            'esperado' => 'concepto', 'obtenido' => $pendiente['iva_modo']];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Reabrir IVA según concepto con tasa única 16%', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+    }
+    try {
+        $id = (int) $reporte[18]['id_temporal'];
+        $administrador = new FacturaPendienteAdministrador($db, 102);
+        $pendiente = $administrador->obtener($id);
+        $xmlAntes = $leerXml($id);
+        $afirmar($xmlAntes['exportacion'] === '02', 'El XML original no contiene Exportación 02.');
+        $edicion = $casos[18]['datos'];
+        $edicion['huella'] = $pendiente['huella'];
+        $edicion['exportacion'] = $pendiente['exportacion'];
+        $edicion['partidas'][0]['detalle_id'] = $pendiente['partidas'][0]['detalle_id'];
+        $edicion['partidas'][0]['descripcion'] = 'Edición de descripción sin cambiar exportación';
+        $administrador->guardar($id, $edicion);
+        $xmlDespues = $leerXml($id);
+        $reporte[] = ['caso' => 'Editar exportación 02 sin cambiarla',
+            'resultado' => $xmlDespues['exportacion'] === '02' ? 'OK' : 'FALLO',
+            'esperado' => '02', 'obtenido' => $xmlDespues['exportacion']];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Editar exportación 02 sin cambiarla', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
     }
 
     // Reabrir la prefactura mixta, cambiar cantidad, agregar una partida y quitar otra.
@@ -333,10 +386,11 @@ try {
             $despues = $administrador->obtener($id);
             $xml = $leerXml($id);
             $igual($xml['total'], $totalEsperado, 'total al editar IVA ' . $ivaModo);
-            $afirmar($despues['iva_modo'] === $ivaModo, 'No se conservó el modo de IVA ' . $ivaModo);
+            $modoEsperado = $ivaModo === '16' ? 'concepto' : $ivaModo;
+            $afirmar($despues['iva_modo'] === $modoEsperado, 'No se conservó el tratamiento fiscal de IVA ' . $ivaModo);
             $afirmar($despues['partidas'][0]['descripcion'] === $edicion['partidas'][0]['descripcion'], 'No se conservó la descripción editada.');
             $reporte[] = ['caso' => 'Editar sencilla: IVA ' . $ivaModo . '% y descripción',
-                'resultado' => 'OK', 'esperado' => ['total' => $totalEsperado, 'iva_modo' => $ivaModo],
+                'resultado' => 'OK', 'esperado' => ['total' => $totalEsperado, 'iva_modo' => $modoEsperado],
                 'obtenido' => ['total' => $xml['total'], 'iva_modo' => $despues['iva_modo']]];
         }
         foreach (['completa', 'sencilla'] as $tipo) {

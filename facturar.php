@@ -217,23 +217,22 @@ require 'templates/page-start.php';
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
-                            <div class="col-md-3"><label class="form-label">Tipo</label><input class="form-control invoice-readonly" value="I · Ingreso" readonly></div>
-                            <div class="col-md-3"><label for="invoiceDate" class="form-label">Fecha</label><input id="invoiceDate" type="text" class="form-control invoice-readonly" readonly value="<?= htmlspecialchars($fechaFacturaVisible) ?>" data-date-iso="<?= htmlspecialchars($fechaFacturaIso) ?>"></div>
-                            <div class="col-md-3"><label for="currencySelect" class="form-label">Moneda</label><select id="currencySelect" class="form-select" required><?php foreach (($catalogos['monedas'] ?? []) as $moneda): ?><option value="<?= (int) $moneda['id'] ?>" data-clave="<?= htmlspecialchars((string) $moneda['clave']) ?>" <?= ($modoEdicion ? (int) $facturaPendiente['moneda_id'] === (int) $moneda['id'] : $moneda['clave'] === 'MXN') ? 'selected' : '' ?>><?= htmlspecialchars($moneda['clave'] . ' · ' . $moneda['descripcion']) ?></option><?php endforeach; ?></select></div>
-                            <div class="col-md-3" id="exchangeGroup"><label for="exchangeInput" class="form-label">Tipo de cambio</label><input id="exchangeInput" type="number" min="0.000001" step="0.000001" value="1" class="form-control" readonly></div>
+                            <div class="col-md-6"><label class="form-label">Tipo</label><input class="form-control invoice-readonly" value="I · Ingreso" readonly></div>
+                            <div class="col-md-6"><label for="invoiceDate" class="form-label">Fecha</label><input id="invoiceDate" type="text" class="form-control invoice-readonly" readonly value="<?= htmlspecialchars($fechaFacturaVisible) ?>" data-date-iso="<?= htmlspecialchars($fechaFacturaIso) ?>"></div>
+                            <div class="col-md-3" hidden><label for="currencySelect" class="form-label">Moneda</label><select id="currencySelect" class="form-select" required><?php foreach (($catalogos['monedas'] ?? []) as $moneda): ?><option value="<?= (int) $moneda['id'] ?>" data-clave="<?= htmlspecialchars((string) $moneda['clave']) ?>" <?= ($modoEdicion ? (int) $facturaPendiente['moneda_id'] === (int) $moneda['id'] : $moneda['clave'] === 'MXN') ? 'selected' : '' ?>><?= htmlspecialchars($moneda['clave'] . ' · ' . $moneda['descripcion']) ?></option><?php endforeach; ?></select></div>
+                            <div class="col-md-3" id="exchangeGroup" hidden><label for="exchangeInput" class="form-label">Tipo de cambio</label><input id="exchangeInput" type="number" min="0.000001" step="0.000001" value="<?= htmlspecialchars((string) ($modoEdicion ? ($facturaPendiente['tipo_cambio'] ?? 1) : 1), ENT_QUOTES, 'UTF-8') ?>" class="form-control" readonly></div>
                             <div id="paymentMethodGroup" class="col-md-6<?= $facturaCompletaInicial ? '' : ' d-none' ?>"><label for="paymentMethodSelect" class="form-label">Método de pago</label><select id="paymentMethodSelect" class="form-select" required><?php foreach (($catalogos['metodos_pago'] ?? []) as $metodo): ?><option value="<?= (int) $metodo['id'] ?>" data-clave="<?= htmlspecialchars((string) $metodo['clave']) ?>" <?= ($modoEdicion ? (int) $facturaPendiente['metodo_pago_id'] === (int) $metodo['id'] : $metodo['clave'] === 'PUE') ? 'selected' : '' ?>><?= htmlspecialchars($metodo['clave'] . ' · ' . $metodo['descripcion']) ?></option><?php endforeach; ?></select></div>
                             <div id="paymentFormGroup" class="<?= $facturaCompletaInicial ? 'col-md-6' : 'col-12' ?>"><label for="paymentFormSelect" class="form-label">Forma de pago</label><select id="paymentFormSelect" class="form-select" required><?php foreach (($catalogos['formas_pago'] ?? []) as $forma): ?><option value="<?= (int) $forma['id'] ?>" data-clave="<?= htmlspecialchars((string) $forma['clave']) ?>" <?= ($modoEdicion ? (int) $facturaPendiente['forma_pago_id'] === (int) $forma['id'] : $forma['clave'] === '03') ? 'selected' : '' ?>><?= htmlspecialchars($forma['clave'] . ' · ' . $forma['descripcion']) ?></option><?php endforeach; ?></select><small id="paymentFormHelp" class="text-muted d-none">Para PPD se utiliza 99 · Por definir.</small></div>
                             <div id="cfdiUseGroup" class="col-md-7<?= $facturaCompletaInicial ? '' : ' d-none' ?>"><label for="cfdiUseSelect" class="form-label">Uso CFDI</label><select id="cfdiUseSelect" class="form-select" required><option value="">Seleccionar uso...</option><?php foreach (($catalogos['usos_cfdi'] ?? []) as $uso): ?><option value="<?= htmlspecialchars((string) $uso['clave']) ?>" data-fisica="<?= !empty($uso['fisica']) ? '1' : '0' ?>" data-moral="<?= !empty($uso['moral']) ? '1' : '0' ?>" <?= ($modoEdicion ? (string) $facturaPendiente['uso_cfdi'] === (string) $uso['clave'] : $uso['clave'] === 'G03') ? 'selected' : '' ?>><?= htmlspecialchars($uso['clave'] . ' · ' . $uso['descripcion']) ?></option><?php endforeach; ?></select></div>
-                            <div class="col-md-5 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>"><label for="exportSelect" class="form-label">Exportación</label><select id="exportSelect" class="form-select" required <?= $modoEdicion ? 'disabled' : '' ?>><?php foreach (($catalogos['exportaciones'] ?? []) as $exportacion): ?><option value="<?= htmlspecialchars((string) $exportacion['clave']) ?>"><?= htmlspecialchars($exportacion['clave'] . ' · ' . $exportacion['descripcion']) ?></option><?php endforeach; ?></select><?php if ($modoEdicion): ?><small class="text-muted">El esquema actual solo permite conservar 01.</small><?php endif; ?></div>
+                            <div class="col-md-5 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>" hidden><label for="exportSelect" class="form-label">Exportación</label><select id="exportSelect" class="form-select"><?php foreach (($catalogos['exportaciones'] ?? []) as $exportacion): ?><option value="<?= htmlspecialchars((string) $exportacion['clave']) ?>" <?= ($modoEdicion ? (string) ($facturaPendiente['exportacion'] ?? '01') : '01') === (string) $exportacion['clave'] ? 'selected' : '' ?>><?= htmlspecialchars($exportacion['clave'] . ' · ' . $exportacion['descripcion']) ?></option><?php endforeach; ?></select></div>
                             <div id="vatRateGroup" class="<?= $facturaCompletaInicial ? 'col-md-4' : 'col-12' ?>">
                                 <label for="vatRateSelect" class="form-label">IVA trasladado</label>
                                 <select id="vatRateSelect" class="form-select" disabled>
-                                    <option value="">Selecciona un perfil fiscal</option>
-                                    <option value="concepto">Según concepto (permite combinar)</option>
-                                    <option value="0">IVA 0%</option>
-                                    <option value="16">IVA 16%</option>
+                                    <option value="concepto" <?= !$modoEdicion || ($facturaPendiente['iva_modo'] ?? 'concepto') === 'concepto' ? 'selected' : '' ?>>Según concepto (permite combinar)</option>
+                                    <?php if ($modoEdicion && ($facturaPendiente['iva_modo'] ?? '') === '0'): ?><option value="0" selected>IVA 0% · prefactura anterior</option><?php endif; ?>
+                                    <?php if ($modoEdicion && ($facturaPendiente['iva_modo'] ?? '') === '16'): ?><option value="16" selected>IVA 16% · prefactura anterior</option><?php endif; ?>
                                 </select>
-                                <small id="vatRateHelp" class="text-muted">Selecciona el IVA que debe aplicarse.</small>
+                                <small id="vatRateHelp" class="text-muted">Se utiliza la tasa de IVA de cada concepto.</small>
                             </div>
                             <div class="col-md-4 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>">
                                 <div class="form-check mb-2">
@@ -554,7 +553,6 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
         paymentFormGroup.classList.toggle('col-12', !complete);
         vatRateGroup.classList.toggle('col-md-4', complete);
         vatRateGroup.classList.toggle('col-12', !complete);
-        exportSelect.required = complete;
         paymentMethodSelect.required = complete;
         useSelect.required = complete;
         if (!complete) {
@@ -575,27 +573,17 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
     }
 
     function updateVatDisplay() {
-        const complete = isCompleteInvoice();
-        vatRateSelect.disabled = complete && !receiverPersonType;
-        if (!receiverPersonType) {
-            vatRateSelect.value = complete ? '' : (vatRateSelect.value || '16');
-            vatRateHelp.textContent = complete
-                ? 'Selecciona un perfil fiscal para elegir el IVA.'
-                : 'IVA 16% predeterminado; puedes cambiarlo según corresponda.';
-            return;
-        }
-        if (vatRateSelect.value === 'concepto') {
-            vatRateHelp.textContent = 'Cada concepto conserva su tasa y pueden combinarse 0% y 16%.';
-        } else {
-            vatRateHelp.textContent = 'Se aplicará ' + vatRateSelect.value + '% a todos los conceptos gravados.';
-        }
+        vatRateSelect.disabled = true;
+        vatRateHelp.textContent = vatRateSelect.value === 'concepto'
+            ? 'Se utiliza la tasa de IVA de cada concepto.'
+            : 'Se conserva el IVA ' + vatRateSelect.value + '% de esta prefactura anterior.';
     }
 
     function resetReceiverTaxRule() {
         receiverPersonType = '';
         invoiceTypeSwitch.disabled = false;
         invoiceTypeHint.textContent = 'Selección manual; el RFC ajusta los impuestos.';
-        vatRateSelect.value = '';
+        vatRateSelect.value = editing?.iva_modo || 'concepto';
         withholdingIsrInput.value = '0';
         withholdingVatInput.value = '0';
         includeWithholdingIsr.checked = false;
@@ -623,15 +611,7 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
         invoiceTypeHint.textContent = moral
             ? 'Persona moral detectada; elige sencilla o avanzada.'
             : 'Persona física detectada; elige sencilla o avanzada.';
-        if (restoringEditingRetentions) {
-            vatRateSelect.value = ['concepto', '0', '16'].includes(editing.iva_modo)
-                ? editing.iva_modo
-                : 'concepto';
-        } else if (isCompleteInvoice()) {
-            vatRateSelect.value = moral ? 'concepto' : '16';
-        } else if (!['concepto', '0', '16'].includes(vatRateSelect.value)) {
-            vatRateSelect.value = '16';
-        }
+        vatRateSelect.value = editing?.iva_modo || 'concepto';
         if (restoringEditingRetentions) {
             const savedIsrRate = Number(editing.retencion_isr_tasa) || 0;
             const savedVatRate = Number(editing.retencion_iva_tasa) || 0;
