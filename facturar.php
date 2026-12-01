@@ -234,7 +234,7 @@ require 'templates/page-start.php';
                                 </select>
                                 <small id="vatRateHelp" class="text-muted">Se utiliza la tasa de IVA de cada concepto.</small>
                             </div>
-                            <div class="col-md-4 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>">
+                            <div class="col-md-4 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>" hidden>
                                 <div class="form-check mb-2">
                                     <input id="includeWithholdingIsr" class="form-check-input" type="checkbox" <?= $modoEdicion && (float) ($facturaPendiente['retencion_isr_tasa'] ?? 0) > 0 ? 'checked' : '' ?>>
                                     <label class="form-check-label fw-semibold" for="includeWithholdingIsr">Agregar retención ISR al XML</label>
@@ -246,11 +246,9 @@ require 'templates/page-start.php';
                             <div class="col-md-4 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>">
                                 <div class="form-check mb-2">
                                     <input id="includeWithholdingVat" class="form-check-input" type="checkbox" <?= $modoEdicion && (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0 ? 'checked' : '' ?>>
-                                    <label class="form-check-label fw-semibold" for="includeWithholdingVat">Agregar retención IVA al XML</label>
+                                    <label class="form-check-label fw-semibold" for="includeWithholdingVat">Agregar retención IVA al XML (4%)</label>
                                 </div>
-                                <label for="withholdingVatInput" class="form-label">Retención IVA (%)</label>
-                                <input id="withholdingVatInput" type="number" class="form-control" min="0" max="100" step="0.000001" value="<?= htmlspecialchars((string) ($modoEdicion ? ($facturaPendiente['retencion_iva_tasa'] ?? 0) : 0)) ?>" <?= !$modoEdicion || (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) <= 0 ? 'disabled' : '' ?>>
-                                <small class="text-muted">Para persona moral: 10.6667%.</small>
+                                <small class="text-muted">Si se activa, se retiene el 4% de la base gravada.</small>
                             </div>
                         </div>
                     </div>
@@ -369,7 +367,6 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
     const vatRateSelect = document.getElementById('vatRateSelect');
     const vatRateHelp = document.getElementById('vatRateHelp');
     const withholdingIsrInput = document.getElementById('withholdingIsrInput');
-    const withholdingVatInput = document.getElementById('withholdingVatInput');
     const includeWithholdingIsr = document.getElementById('includeWithholdingIsr');
     const includeWithholdingVat = document.getElementById('includeWithholdingVat');
     const itemsBody = document.getElementById('invoiceItems');
@@ -585,7 +582,6 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
         invoiceTypeHint.textContent = 'Selección manual; el RFC ajusta los impuestos.';
         vatRateSelect.value = editing?.iva_modo || 'concepto';
         withholdingIsrInput.value = '0';
-        withholdingVatInput.value = '0';
         includeWithholdingIsr.checked = false;
         includeWithholdingVat.checked = false;
         syncWithholdingControls();
@@ -594,7 +590,6 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
 
     function syncWithholdingControls() {
         withholdingIsrInput.disabled = !includeWithholdingIsr.checked;
-        withholdingVatInput.disabled = !includeWithholdingVat.checked;
     }
 
     function applyReceiverTaxRule(profile) {
@@ -616,13 +611,11 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
             const savedIsrRate = Number(editing.retencion_isr_tasa) || 0;
             const savedVatRate = Number(editing.retencion_iva_tasa) || 0;
             withholdingIsrInput.value = String(savedIsrRate);
-            withholdingVatInput.value = String(savedVatRate);
             includeWithholdingIsr.checked = savedIsrRate > 0;
             includeWithholdingVat.checked = savedVatRate > 0;
         } else {
-            withholdingIsrInput.value = moral ? '10' : '0';
-            withholdingVatInput.value = moral ? '10.6667' : '0';
-            includeWithholdingIsr.checked = moral;
+            withholdingIsrInput.value = '0';
+            includeWithholdingIsr.checked = false;
             includeWithholdingVat.checked = moral;
         }
         syncWithholdingControls();
@@ -781,7 +774,7 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
     function calculate() {
         let subtotal = 0, discount = 0, tax = 0, withholdingIsr = 0, withholdingVat = 0, total = 0;
         const withholdingIsrRate = isCompleteInvoice() && includeWithholdingIsr.checked ? Number(withholdingIsrInput.value) || 0 : 0;
-        const withholdingVatRate = isCompleteInvoice() && includeWithholdingVat.checked ? Number(withholdingVatInput.value) || 0 : 0;
+        const withholdingVatRate = isCompleteInvoice() && includeWithholdingVat.checked ? 4 : 0;
         [...itemsBody.rows].forEach(row => {
             const values = rowValues(row);
             const taxableBase = values.concept?.objeto_impuesto === '02' ? Math.max(0, values.subtotal - values.discount) : 0;
@@ -846,7 +839,7 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
             incluir_retencion_isr: isCompleteInvoice() && includeWithholdingIsr.checked,
             incluir_retencion_iva: isCompleteInvoice() && includeWithholdingVat.checked,
             retencion_isr_tasa: isCompleteInvoice() && includeWithholdingIsr.checked ? Number(withholdingIsrInput.value) || 0 : 0,
-            retencion_iva_tasa: isCompleteInvoice() && includeWithholdingVat.checked ? Number(withholdingVatInput.value) || 0 : 0,
+            retencion_iva_tasa: isCompleteInvoice() && includeWithholdingVat.checked ? 4 : 0,
             partidas: [...itemsBody.rows].map(row => ({
                 detalle_id: Number(row.dataset.detailId || 0),
                 concepto_id: Number(row.querySelector('.item-concept').value),
@@ -911,7 +904,6 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
         calculate();
     });
     withholdingIsrInput.addEventListener('input', calculate);
-    withholdingVatInput.addEventListener('input', calculate);
     vatRateSelect.addEventListener('change', () => {
         updateVatDisplay();
         [...itemsBody.rows].forEach(row => conceptChanged(row, false));

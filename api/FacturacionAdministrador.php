@@ -395,15 +395,12 @@ final class FacturacionAdministrador
             || filter_var($datos['incluir_retencion_iva'], FILTER_VALIDATE_BOOL)
         );
         $retencionIsrTasa = round((float) ($datos['retencion_isr_tasa'] ?? 0), 6);
-        $retencionIvaTasa = round((float) ($datos['retencion_iva_tasa'] ?? 0), 6);
         if (!is_finite($retencionIsrTasa) || $retencionIsrTasa < 0 || $retencionIsrTasa > 100) {
             $errores[] = 'La tasa de retención de ISR debe estar entre 0 y 100.';
             $retencionIsrTasa = 0.0;
         }
-        if (!is_finite($retencionIvaTasa) || $retencionIvaTasa < 0 || $retencionIvaTasa > 100) {
-            $errores[] = 'La tasa de retención de IVA debe estar entre 0 y 100.';
-            $retencionIvaTasa = 0.0;
-        }
+        // La retención de IVA se determina por el interruptor, nunca por una tasa del cliente.
+        $retencionIvaTasa = 0.0;
         $aplicaReglaReceptor = $perfil !== null;
         $tipoPersonaReceptor = $perfil !== null ? (string) ($perfil['tipo_persona'] ?? '') : '';
         $ivaModo = strtolower(trim((string) ($datos['iva_modo'] ?? '')));
@@ -417,7 +414,7 @@ final class FacturacionAdministrador
         }
         if ($aplicaReglaReceptor && $tipoPersonaReceptor === 'moral' && $facturaCompleta) {
             $retencionIsrTasa = $incluirRetencionIsr ? 10.0 : 0.0;
-            $retencionIvaTasa = $incluirRetencionIva ? 10.6667 : 0.0;
+            $retencionIvaTasa = $incluirRetencionIva ? 4.0 : 0.0;
             if ($incluirRetencionIsr || $incluirRetencionIva) {
                 $advertencias[] = 'Se aplicaron las retenciones seleccionadas para el receptor persona moral.';
             }

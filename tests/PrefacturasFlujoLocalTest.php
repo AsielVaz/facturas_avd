@@ -103,6 +103,10 @@ $leerXml = static function (int $id) use ($directorioXml): array {
         'forma' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@FormaPago)'),
         'tipo_cambio' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@TipoCambio)'),
         'exportacion' => (string) $xpath->evaluate('string(/*[local-name()="Comprobante"]/@Exportacion)'),
+        'retenciones_iva_tasas' => array_map(
+            static fn(DOMNode $nodo): string => $nodo->attributes->getNamedItem('TasaOCuota')?->nodeValue ?? '',
+            iterator_to_array($xpath->query('//*[local-name()="Concepto"]/*[local-name()="Impuestos"]/*[local-name()="Retenciones"]/*[local-name()="Retencion"][@Impuesto="002"]'))
+        ),
         'objetos' => $objetos,
         'timbre' => $xpath->query('//*[local-name()="TimbreFiscalDigital"]')->length,
     ];
@@ -126,7 +130,7 @@ $casos = [
         'esperado' => [4000, 576, 4176, ['02']]],
     ['nombre' => 'Avanzada PUE, IVA 16% con ISR e IVA retenidos', 'empresa' => 102,
         'datos' => $datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)], true, true),
-        'esperado' => [2000, 320, 1906.67, ['02']]],
+        'esperado' => [2000, 320, 2040, ['02']]],
     ['nombre' => 'Avanzada PPD con forma 99', 'empresa' => 102,
         'datos' => $datos('completa', 'PPD', '99', '16', [$partida(4076, 1, 2000)]),
         'esperado' => [2000, 320, 2320, ['02']]],
@@ -153,10 +157,10 @@ $casos = [
         'esperado' => [2000, 320, 2120, ['02']]],
     ['nombre' => 'Avanzada, solo IVA retenido', 'empresa' => 102,
         'datos' => $datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)], false, true),
-        'esperado' => [2000, 320, 2106.67, ['02']]],
+        'esperado' => [2000, 320, 2240, ['02']]],
     ['nombre' => 'Avanzada, IVA trasladado 0% y ambas retenciones', 'empresa' => 102,
         'datos' => $datos('completa', 'PUE', '01', '0', [$partida(4076, 1, 2000)], true, true),
-        'esperado' => [2000, 0, 1586.67, ['02']]],
+        'esperado' => [2000, 0, 1720, ['02']]],
     ['nombre' => 'Avanzada USD, tipo de cambio 20', 'empresa' => 102,
         'datos' => array_replace($datos('completa', 'PUE', '01', '16', [$partida(4076, 1, 2000)]),
             ['moneda_id' => $catalogoId('monedas', 'USD'), 'tipo_cambio' => 20]),
@@ -205,6 +209,11 @@ try {
             $igual($xml['subtotal'], $subtotal, 'subtotal XML');
             $igual($xml['total'], $total, 'total XML');
             $afirmar($xml['objetos'] === $objetos, 'ObjetoImp XML distinto del esperado.');
+            if ($caso['datos']['incluir_retencion_iva'] && in_array('02', $objetos, true)) {
+                $igual((float) $pendiente['retencion_iva_tasa'], 4, 'tasa de IVA retenido en DB');
+                $afirmar($xml['retenciones_iva_tasas'] !== [] && count(array_unique($xml['retenciones_iva_tasas'])) === 1
+                    && $xml['retenciones_iva_tasas'][0] === '0.040000', 'La retención de IVA en XML no es del 4%.');
+            }
             $afirmar($xml['timbre'] === 0, 'Se detectó un timbre fiscal en el XML.');
             $consulta = $db->prepare('SELECT uuid, status, status_pago, total_factura, xml_subtotal, xml_total FROM facturas WHERE id = ?');
             $consulta->execute([$id]);
