@@ -37,6 +37,11 @@ final class FacturaCreacionAdministrador
         if (!$validacion['valido']) {
             throw new FacturaCreacionValidacionException($validacion['errores']);
         }
+        if ((float) $validacion['comprobante']['descuento'] !== 0.0) {
+            throw new FacturaCreacionValidacionException([
+                'La estructura actual de detalle_factura no permite guardar descuentos por partida.',
+            ]);
+        }
         $receptor = $validacion['receptor'];
         if (!is_array($receptor)) {
             throw new FacturaCreacionValidacionException(['Selecciona un receptor fiscal válido.']);

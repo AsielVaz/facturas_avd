@@ -150,6 +150,8 @@ final class FacturaPendienteAdministrador
             'retencion_isr_tasa' => (float) $factura['retencion_isr_tasa'],
             'retencion_iva_tasa' => (float) $factura['retencion_iva_tasa'],
             'retencion_transporte' => (string) $factura['retencion_transporte'],
+            'incluir_retencion_isr' => (float) $factura['retencion_isr_tasa'] > 0,
+            'incluir_retencion_iva' => strcasecmp((string) $factura['retencion_transporte'], 'Si') === 0,
             'exportacion' => $datosXml['exportacion'],
             'folio' => trim((string) $factura['serie']) . '-' . (string) ($factura['folio'] ?: $factura['id']),
             'serie_cfdi' => trim((string) $factura['serie']),

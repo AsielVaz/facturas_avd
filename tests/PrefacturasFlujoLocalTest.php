@@ -188,6 +188,19 @@ try {
             $igual((float) $resultado['comprobante']['iva'], $iva, 'IVA validado');
             $igual((float) $resultado['comprobante']['total'], $total, 'total validado');
 
+            if ($caso['nombre'] === 'Sencilla, descuento antes de IVA') {
+                try {
+                    (new FacturaCreacionAdministrador($db, $empresa))->guardarFactura($caso['datos']);
+                    throw new RuntimeException('Se guardó un descuento por partida que no puede recuperarse.');
+                } catch (FacturaCreacionValidacionException $error) {
+                    $afirmar(str_contains($error->getMessage() . ' ' . implode(' ', $error->errores), 'no permite guardar descuentos'),
+                        'No se explicó por qué se rechazó el descuento general.');
+                    $reporte[] = ['caso' => 'Rechazar descuento general no almacenable', 'resultado' => 'OK',
+                        'esperado' => 'rechazo antes de crear prefactura', 'obtenido' => $error->errores];
+                    continue;
+                }
+            }
+
             $creada = (new FacturaCreacionAdministrador($db, $empresa))->guardarFactura($caso['datos']);
             $id = (int) $creada['id'];
             $ids[] = $id;
@@ -230,8 +243,6 @@ try {
             if ((float) ($resultado['comprobante']['descuento'] ?? 0) === 0.0) {
                 $datosReabiertos = array_replace($pendiente, [
                     'tipo_factura' => $caso['datos']['tipo_factura'],
-                    'incluir_retencion_isr' => (float) $pendiente['retencion_isr_tasa'] > 0,
-                    'incluir_retencion_iva' => (float) $pendiente['retencion_iva_tasa'] > 0,
                 ]);
                 $revalidado = (new FacturaPendienteAdministrador($db, $empresa))->validar($id, $datosReabiertos);
                 $afirmar($revalidado['valido'], 'La prefactura reabierta dejó de ser válida: ' . implode('; ', $revalidado['errores']));
@@ -247,6 +258,36 @@ try {
                 'obtenido' => ['subtotal' => $resultado['comprobante']['subtotal'], 'iva' => $resultado['comprobante']['iva'], 'total' => $resultado['comprobante']['total']]];
         } catch (Throwable $error) {
             $reporte[] = ['caso' => $caso['nombre'], 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+        }
+    }
+
+    // La bandera Si/No manda al reabrir, aunque una tasa histórica contradiga su valor.
+    $id = 0;
+    try {
+        $id = (int) $reporte[6]['id_temporal'];
+        $administrador = new FacturaPendienteAdministrador($db, 102);
+        $db->exec("UPDATE facturas SET retencion_transporte = 'No', retencion_iva_tasa = 4 WHERE id = {$id}");
+        $sinRetencion = $administrador->obtener($id);
+        $afirmar($sinRetencion['incluir_retencion_iva'] === false, 'No debe marcar la retención aunque la tasa histórica sea 4.');
+        $validacionSin = $administrador->validar($id, $sinRetencion);
+        $afirmar($validacionSin['valido'], implode('; ', $validacionSin['errores']));
+        $igual((float) $validacionSin['comprobante']['total'], 2320, 'total con bandera No');
+
+        $db->exec("UPDATE facturas SET retencion_transporte = 'Si', retencion_iva_tasa = 0 WHERE id = {$id}");
+        $conRetencion = $administrador->obtener($id);
+        $afirmar($conRetencion['incluir_retencion_iva'] === true, 'Si debe marcar la retención aunque la tasa histórica sea 0.');
+        $validacionCon = $administrador->validar($id, $conRetencion);
+        $afirmar($validacionCon['valido'], implode('; ', $validacionCon['errores']));
+        $igual((float) $validacionCon['comprobante']['total'], 2240, 'total con bandera Si');
+        $reporte[] = ['caso' => 'Reabrir retención IVA según retencion_transporte', 'resultado' => 'OK',
+            'esperado' => ['No' => 2320, 'Si' => 2240],
+            'obtenido' => ['No' => $validacionSin['comprobante']['total'], 'Si' => $validacionCon['comprobante']['total']]];
+    } catch (Throwable $error) {
+        $reporte[] = ['caso' => 'Reabrir retención IVA según retencion_transporte', 'resultado' => 'FALLO',
+            'detalle' => $error->getMessage()];
+    } finally {
+        if (isset($id) && $id > 0) {
+            $db->exec("UPDATE facturas SET retencion_transporte = 'No', retencion_iva_tasa = 0 WHERE id = {$id}");
         }
     }
 
@@ -447,25 +488,26 @@ try {
     }
 
     try {
-        $id = (int) $reporte[4]['id_temporal'];
+        $id = (int) $reporte[14]['id_temporal'];
         $administrador = new FacturaPendienteAdministrador($db, 102);
         $pendiente = $administrador->obtener($id);
-        $descuentoRecuperado = (float) $pendiente['partidas'][0]['descuento'];
-        $recalculado = $administrador->validar($id, array_replace($pendiente, [
-            'incluir_retencion_isr' => false,
-            'incluir_retencion_iva' => false,
-        ]));
+        $recalculado = $administrador->validar($id, $pendiente);
         $totalGuardado = (float) $db->query('SELECT total_factura FROM facturas WHERE id = ' . $id)->fetchColumn();
-        $reporte[] = ['caso' => 'Reabrir prefactura con descuento',
-            'resultado' => abs($descuentoRecuperado - 400) < 0.009 && abs((float) $recalculado['comprobante']['total'] - $totalGuardado) < 0.009 ? 'OK' : 'FALLO',
-            'esperado' => ['descuento_partida' => 400, 'total' => 4176],
-            'obtenido' => ['descuento_partida' => $descuentoRecuperado, 'total_guardado' => $totalGuardado,
-                'total_al_reabrir' => $recalculado['comprobante']['total'],
-                'precio_unitario_al_reabrir' => $pendiente['partidas'][0]['precio_unitario'],
-                'subtotal_al_reabrir' => $recalculado['comprobante']['subtotal'],
-                'iva_al_reabrir' => $recalculado['comprobante']['iva']]];
+        $xml = $leerXml($id);
+        $reporte[] = ['caso' => 'Reabrir prefactura con retención IVA 4% desde retencion_transporte',
+            'resultado' => $pendiente['retencion_transporte'] === 'Si'
+                && $pendiente['incluir_retencion_iva'] === true
+                && abs((float) $recalculado['comprobante']['retencion_iva'] - 80) < 0.009
+                && abs((float) $recalculado['comprobante']['total'] - 2240) < 0.009
+                && abs($totalGuardado - 2240) < 0.009
+                && $xml['retenciones_iva_tasas'] === ['0.040000'] ? 'OK' : 'FALLO',
+            'esperado' => ['retencion_transporte' => 'Si', 'retencion_iva' => 80, 'total' => 2240],
+            'obtenido' => ['retencion_transporte' => $pendiente['retencion_transporte'],
+                'retencion_iva' => $recalculado['comprobante']['retencion_iva'],
+                'total_guardado' => $totalGuardado, 'total_al_reabrir' => $recalculado['comprobante']['total']]];
     } catch (Throwable $error) {
-        $reporte[] = ['caso' => 'Reabrir prefactura con descuento', 'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
+        $reporte[] = ['caso' => 'Reabrir prefactura con retención IVA 4% desde retencion_transporte',
+            'resultado' => 'FALLO', 'detalle' => $error->getMessage()];
     }
 
     foreach ([
