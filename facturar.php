@@ -89,6 +89,7 @@ $facturaCompletaInicial = $modoEdicion && (
     $tipoFacturaGuardado === 'completa'
     || ($tipoFacturaGuardado === null && (
         (float) ($facturaPendiente['retencion_isr_tasa'] ?? 0) > 0
+        || (string) ($facturaPendiente['retencion_transporte'] ?? 'No') === 'Si'
         || (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0
         || (string) ($facturaPendiente['exportacion'] ?? '01') !== '01'
         || ($metodoPagoPueId > 0 && (int) ($facturaPendiente['metodo_pago_id'] ?? 0) !== $metodoPagoPueId)
@@ -245,7 +246,7 @@ require 'templates/page-start.php';
                             </div>
                             <div class="col-md-4 invoice-advanced-field<?= $facturaCompletaInicial ? '' : ' d-none' ?>">
                                 <div class="form-check mb-2">
-                                    <input id="includeWithholdingVat" class="form-check-input" type="checkbox" <?= $modoEdicion && (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0 ? 'checked' : '' ?>>
+                                    <input id="includeWithholdingVat" class="form-check-input" type="checkbox" <?= $modoEdicion && ((string) ($facturaPendiente['retencion_transporte'] ?? 'No') === 'Si' || (float) ($facturaPendiente['retencion_iva_tasa'] ?? 0) > 0) ? 'checked' : '' ?>>
                                     <label class="form-check-label fw-semibold" for="includeWithholdingVat">Agregar retención IVA al XML (4%)</label>
                                 </div>
                                 <small class="text-muted">Si se activa, se retiene el 4% de la base gravada.</small>
@@ -612,7 +613,7 @@ $pageScripts = $facturacionError === '' ? '<script>window.facturacionConfig=' . 
             const savedVatRate = Number(editing.retencion_iva_tasa) || 0;
             withholdingIsrInput.value = String(savedIsrRate);
             includeWithholdingIsr.checked = savedIsrRate > 0;
-            includeWithholdingVat.checked = savedVatRate > 0;
+            includeWithholdingVat.checked = String(editing.retencion_transporte || '').toLowerCase() === 'si' || savedVatRate > 0;
         } else {
             withholdingIsrInput.value = '0';
             includeWithholdingIsr.checked = false;

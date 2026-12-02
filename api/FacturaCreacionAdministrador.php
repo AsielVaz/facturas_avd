@@ -110,7 +110,7 @@ final class FacturaCreacionAdministrador
                  :total_factura, :empresa, :subtotal, :total_iva, :token,
                  :tipo_factura, 'I', :uso_cfdi, 0, :perfil,
                  'Pendiente', NULL, :folio, :usuario, :serie,
-                 'No', :retencion_isr_tasa, :retencion_iva_tasa,
+                 :retencion_transporte, :retencion_isr_tasa, :retencion_iva_tasa,
                  :xml_total, :xml_subtotal)"
         );
         $consulta->bindValue(':fecha', substr((string) $comprobante['fecha'], 0, 10), PDO::PARAM_STR);
@@ -134,6 +134,7 @@ final class FacturaCreacionAdministrador
             $consulta->bindValue(':usuario', null, PDO::PARAM_NULL);
         }
         $consulta->bindValue(':serie', $serie, PDO::PARAM_STR);
+        $consulta->bindValue(':retencion_transporte', (float) $comprobante['retencion_iva_tasa'] > 0 ? 'Si' : 'No', PDO::PARAM_STR);
         $consulta->bindValue(':retencion_isr_tasa', (float) $comprobante['retencion_isr_tasa']);
         $consulta->bindValue(':retencion_iva_tasa', (float) $comprobante['retencion_iva_tasa']);
         $consulta->bindValue(':xml_total', (float) $comprobante['total']);

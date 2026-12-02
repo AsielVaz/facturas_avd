@@ -195,6 +195,8 @@ try {
             $afirmar(count($pendiente['partidas']) === count($caso['datos']['partidas']), 'No se recuperaron todas las partidas.');
             $afirmar((int) $pendiente['perfil_id'] === 3696, 'El perfil fiscal no se conservó.');
             $afirmar($pendiente['tipo_factura'] === $caso['datos']['tipo_factura'], 'No se conservó el tipo de factura seleccionado.');
+            $afirmar($pendiente['retencion_transporte'] === ($caso['datos']['incluir_retencion_iva'] ? 'Si' : 'No'),
+                'No se conservó la selección de retención de IVA.');
             foreach (['metodo_pago_id', 'forma_pago_id', 'moneda_id', 'uso_cfdi'] as $campo) {
                 $afirmar((string) $pendiente[$campo] === (string) $caso['datos'][$campo], 'No se conservó ' . $campo . '.');
             }
@@ -215,10 +217,12 @@ try {
                     && $xml['retenciones_iva_tasas'][0] === '0.040000', 'La retención de IVA en XML no es del 4%.');
             }
             $afirmar($xml['timbre'] === 0, 'Se detectó un timbre fiscal en el XML.');
-            $consulta = $db->prepare('SELECT uuid, status, status_pago, total_factura, xml_subtotal, xml_total FROM facturas WHERE id = ?');
+            $consulta = $db->prepare('SELECT uuid, status, status_pago, total_factura, xml_subtotal, xml_total, retencion_transporte FROM facturas WHERE id = ?');
             $consulta->execute([$id]);
             $fila = $consulta->fetch();
             $afirmar(trim((string) $fila['uuid']) === '' && $fila['status'] === 'Pendiente', 'La factura no quedó pendiente y sin timbrar.');
+            $afirmar($fila['retencion_transporte'] === ($caso['datos']['incluir_retencion_iva'] ? 'Si' : 'No'),
+                'La bandera de retención IVA en DB es incorrecta.');
             $afirmar($fila['status_pago'] === ($caso['datos']['metodo_pago_id'] === $catalogoId('metodos_pago', 'PPD') ? 'No Pagado' : 'Pagado'), 'Estado de pago incorrecto.');
             $igual((float) $fila['total_factura'], $total, 'total en DB');
             $igual((float) $fila['xml_subtotal'], $subtotal, 'subtotal en DB');
@@ -341,6 +345,7 @@ try {
         $guardada = $administrador->guardar($id, $edicion);
         $despues = $administrador->obtener($id);
         $afirmar((int) $despues['partidas'][0]['cantidad'] === 2, 'No se conservó la cantidad editada.');
+        $afirmar($despues['retencion_transporte'] === 'No', 'Al quitar la retención de IVA no se actualizó la bandera.');
         $igual((float) $guardada['resultado']['comprobante']['subtotal'], 4000, 'subtotal avanzado editado');
         $igual((float) $guardada['resultado']['comprobante']['iva'], 640, 'IVA avanzado editado');
         $igual((float) $guardada['resultado']['comprobante']['total'], 4640, 'total avanzado editado');

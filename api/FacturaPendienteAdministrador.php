@@ -37,6 +37,7 @@ final class FacturaPendienteAdministrador
                 f.status_pago, f.status, f.status_error, f.folio, f.serie,
                 COALESCE(f.retencion_isr_tasa, 0) AS retencion_isr_tasa,
                 COALESCE(f.retencion_iva_tasa, 0) AS retencion_iva_tasa,
+                COALESCE(f.retencion_transporte, 'No') AS retencion_transporte,
                 f.total_sin_iva, f.total_iva, f.total_factura, f.xml_subtotal, f.xml_total,
                 cc.id_cliente AS cliente_perfil,
                 UPPER(TRIM(COALESCE(uso.cod_sat, ''))) AS uso_clave
@@ -148,6 +149,7 @@ final class FacturaPendienteAdministrador
             'iva_modo' => $ivaModo,
             'retencion_isr_tasa' => (float) $factura['retencion_isr_tasa'],
             'retencion_iva_tasa' => (float) $factura['retencion_iva_tasa'],
+            'retencion_transporte' => (string) $factura['retencion_transporte'],
             'exportacion' => $datosXml['exportacion'],
             'folio' => trim((string) $factura['serie']) . '-' . (string) ($factura['folio'] ?: $factura['id']),
             'serie_cfdi' => trim((string) $factura['serie']),
@@ -249,6 +251,7 @@ final class FacturaPendienteAdministrador
                     id_clave_corta = :perfil,
                     retencion_isr_tasa = :retencion_isr_tasa,
                     retencion_iva_tasa = :retencion_iva_tasa,
+                    retencion_transporte = :retencion_transporte,
                     xml_subtotal = :xml_subtotal,
                     xml_total = :xml_total,
                     status = 'Pendiente',
@@ -271,6 +274,7 @@ final class FacturaPendienteAdministrador
             $actualizar->bindValue(':perfil', (string) ((int) $datos['perfil_id']), PDO::PARAM_STR);
             $actualizar->bindValue(':retencion_isr_tasa', (float) $resultado['comprobante']['retencion_isr_tasa']);
             $actualizar->bindValue(':retencion_iva_tasa', (float) $resultado['comprobante']['retencion_iva_tasa']);
+            $actualizar->bindValue(':retencion_transporte', (float) $resultado['comprobante']['retencion_iva_tasa'] > 0 ? 'Si' : 'No', PDO::PARAM_STR);
             $actualizar->bindValue(':xml_subtotal', (float) $resultado['comprobante']['subtotal']);
             $actualizar->bindValue(':xml_total', (float) $resultado['comprobante']['total']);
             $actualizar->bindValue(':factura', $facturaId, PDO::PARAM_INT);
